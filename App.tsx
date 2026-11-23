@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { useFocusEffect } from 'expo-router';
 import {
     View,
@@ -7,6 +7,8 @@ import {
     Pressable,
     StyleSheet,
     Alert,
+    Keyboard,
+    type LayoutChangeEvent,
 } from 'react-native';
 
 import PagerView from 'react-native-pager-view';
@@ -14,6 +16,7 @@ import PagerView from 'react-native-pager-view';
 import {
     KeyboardChatScrollView,
     KeyboardStickyView,
+    type KeyboardChatScrollViewRef,
 } from 'react-native-keyboard-controller';
 
 import {
@@ -24,6 +27,7 @@ import {
     getDiaryEntries,
     getTagNames,
     insertDiaryEntry,
+    insertLinkedDiaryEntry,
     insertTag,
     updateDiaryEntry,
     deleteDiaryEntry,
@@ -62,6 +66,10 @@ const todayKey = toDateKey(today);
 
 export default function MyDiaryScreen() {
     const db = useSQLiteContext();
+    const pagerRef = useRef<PagerView>(null);
+    const scrollRefs = useRef(new Map<string, KeyboardChatScrollViewRef>());
+    const entryPositions = useRef(new Map<number, number>());
+    const linkNavigationTargetRef = useRef<{ entryId: number; date: string } | null>(null);
     const [selectedDate, setSelectedDate] =
         useState<string>(todayKey);
 
@@ -72,6 +80,18 @@ export default function MyDiaryScreen() {
         useState<string[]>([]);
 
     const [editingEntryId, setEditingEntryId] =
+        useState<number | null>(null);
+
+    const [relatedSource, setRelatedSource] =
+        useState<DiaryEntry | null>(null);
+
+    const [relatedDate, setRelatedDate] =
+        useState<string>(todayKey);
+
+    const [highlightedEntryId, setHighlightedEntryId] =
+        useState<number | null>(null);
+
+    const [pendingScrollEntryId, setPendingScrollEntryId] =
         useState<number | null>(null);
 
     const [inputText, setInputText] = useState<string>('');
@@ -117,8 +137,54 @@ export default function MyDiaryScreen() {
 
         return () => {
             active = false;
+            linkNavigationTargetRef.current = null;
+            setHighlightedEntryId(null);
+            setPendingScrollEntryId(null);
         };
     }, [db]));
+
+    const scrollToEntry = useCallback((entryId: number, date: string) => {
+        const position = entryPositions.current.get(entryId);
+        if (position === undefined) {
+            return;
+        }
+
+        scrollRefs.current.get(date)?.scrollTo({
+            y: Math.max(0, position - 12),
+            animated: true,
+        });
+        setPendingScrollEntryId(null);
+    }, []);
+
+    const navigateToEntry = useCallback((entryId: number, date: string) => {
+        const pageIndex = datePages.findIndex((page) => page.key === date);
+        if (pageIndex < 0) {
+            Alert.alert('表示できません', '関連日記の日付は現在の表示範囲外です。');
+            return;
+        }
+
+        Keyboard.dismiss();
+        linkNavigationTargetRef.current = { entryId, date };
+        setHighlightedEntryId(entryId);
+        setPendingScrollEntryId(entryId);
+        setSelectedDate(date);
+        pagerRef.current?.setPage(pageIndex);
+
+        setTimeout(() => scrollToEntry(entryId, date), 250);
+    }, [scrollToEntry]);
+
+    const openLinkedEntry = (entry: DiaryEntry) => {
+        if (entry.linkedEntryId === null) {
+            return;
+        }
+
+        const linkedEntry = diaryEntries.find((item) => item.id === entry.linkedEntryId);
+        if (!linkedEntry) {
+            return;
+        }
+
+        navigateToEntry(linkedEntry.id, linkedEntry.date);
+    };
 
     // タグを選択・解除する
     const toggleTag = (tag: string) => {
@@ -163,6 +229,7 @@ export default function MyDiaryScreen() {
 
 
     const startEditing = (entry: DiaryEntry) => {
+        setRelatedSource(null);
         setEditingEntryId(entry.id);
         setInputText(entry.text);
         setSelectedTags([...entry.tags]);
@@ -171,9 +238,31 @@ export default function MyDiaryScreen() {
 
     const cancelEditing = () => {
         setEditingEntryId(null);
+        setRelatedSource(null);
         setInputText('');
         setSelectedTags([]);
         setIsTagPickerOpen(false);
+    };
+
+    const startRelatedDiary = (entry: DiaryEntry) => {
+        if (entry.linkedEntryId !== null) {
+            return;
+        }
+
+        setEditingEntryId(null);
+        setRelatedSource(entry);
+        setRelatedDate(todayKey);
+        setInputText('');
+        setSelectedTags([]);
+        setIsTagPickerOpen(false);
+    };
+
+    const changeRelatedDate = (amount: number) => {
+        const index = datePages.findIndex((page) => page.key === relatedDate);
+        const nextPage = datePages[index + amount];
+        if (nextPage) {
+            setRelatedDate(nextPage.key);
+        }
     };
 
     // 日記を投稿する
@@ -191,6 +280,9 @@ export default function MyDiaryScreen() {
         setIsSaving(true);
 
         try {
+            let savedEntryId: number | null = null;
+            let savedEntryDate: string | null = null;
+
             if (editingEntryId !== null) {
                 // 既存の日記を編集する
                 await updateDiaryEntry(
@@ -208,12 +300,17 @@ export default function MyDiaryScreen() {
                     hour12: false,
                 });
 
-                await insertDiaryEntry(db, {
-                    date: selectedDate,
+                const entry = {
+                    date: relatedSource ? relatedDate : selectedDate,
                     text: text,
                     time: time,
                     tags: [...selectedTags],
-                });
+                };
+
+                savedEntryId = relatedSource
+                    ? await insertLinkedDiaryEntry(db, relatedSource.id, entry)
+                    : await insertDiaryEntry(db, entry);
+                savedEntryDate = entry.date;
             }
 
             // 保存後に日記一覧を再取得
@@ -222,6 +319,10 @@ export default function MyDiaryScreen() {
 
             // 入力欄と編集状態を初期化
             cancelEditing();
+
+            if (savedEntryId !== null && savedEntryDate !== null && relatedSource) {
+                navigateToEntry(savedEntryId, savedEntryDate);
+            }
         } catch (error) {
             console.error('日記の保存に失敗:', error);
             Alert.alert(
@@ -258,6 +359,15 @@ export default function MyDiaryScreen() {
                             const entries = await getDiaryEntries(db);
                             setDiaryEntries(entries);
 
+                            if (
+                                highlightedEntryId === entry.id ||
+                                highlightedEntryId === entry.linkedEntryId
+                            ) {
+                                linkNavigationTargetRef.current = null;
+                                setHighlightedEntryId(null);
+                                setPendingScrollEntryId(null);
+                            }
+
                             if (editingEntryId === entry.id) {
                                 cancelEditing();
                             }
@@ -281,6 +391,10 @@ export default function MyDiaryScreen() {
             '日記の操作',
             '操作を選択してください。',
             [
+                ...(entry.linkedEntryId === null ? [{
+                    text: '関連日記を書く',
+                    onPress: () => startRelatedDiary(entry),
+                }] : []),
                 {
                     text: '編集',
                     onPress: () => startEditing(entry),
@@ -308,6 +422,7 @@ export default function MyDiaryScreen() {
 
             {/* 日付ごとの日記画面 */}
             <PagerView
+                ref={pagerRef}
                 style={styles.list}
                 initialPage={DAYS_BEFORE}
                 onPageSelected={(event) => {
@@ -316,12 +431,31 @@ export default function MyDiaryScreen() {
 
                     if (page) {
                         setSelectedDate(page.key);
+                        const linkTarget = linkNavigationTargetRef.current;
+
+                        if (linkTarget?.date === page.key) {
+                            setTimeout(
+                                () => scrollToEntry(linkTarget.entryId, page.key),
+                                150
+                            );
+                        } else {
+                            linkNavigationTargetRef.current = null;
+                            setHighlightedEntryId(null);
+                            setPendingScrollEntryId(null);
+                        }
                     }
                 }}
             >
                 {datePages.map((page) => (
                     <View key={page.key} style={styles.page}>
                         <KeyboardChatScrollView
+                            ref={(scrollView) => {
+                                if (scrollView) {
+                                    scrollRefs.current.set(page.key, scrollView);
+                                } else {
+                                    scrollRefs.current.delete(page.key);
+                                }
+                            }}
                             style={styles.list}
                             contentContainerStyle={styles.listContent}
                             keyboardShouldPersistTaps="handled"
@@ -333,9 +467,19 @@ export default function MyDiaryScreen() {
                                 .map((entry) => (
                                     <Pressable
                                         key={entry.id}
-                                        style={styles.bubble}
+                                        style={[
+                                            styles.bubble,
+                                            entry.linkedEntryId !== null && styles.linkedBubble,
+                                            highlightedEntryId === entry.id && styles.highlightedBubble,
+                                        ]}
                                         onLongPress={() => showEntryMenu(entry)}
                                         delayLongPress={500}
+                                        onLayout={(event: LayoutChangeEvent) => {
+                                            entryPositions.current.set(entry.id, event.nativeEvent.layout.y);
+                                            if (pendingScrollEntryId === entry.id) {
+                                                setTimeout(() => scrollToEntry(entry.id, page.key), 0);
+                                            }
+                                        }}
                                     >
                                         <Text style={styles.diaryText}>
                                             {entry.text}
@@ -357,6 +501,20 @@ export default function MyDiaryScreen() {
                                                 {entry.time}
                                             </Text>
                                         </View>
+
+                                        {entry.linkedEntryId !== null && (
+                                            <Pressable
+                                                accessibilityRole="button"
+                                                accessibilityLabel="関連日記へ移動"
+                                                onPress={() => openLinkedEntry(entry)}
+                                                style={styles.linkButton}
+                                                hitSlop={8}
+                                            >
+                                                <Text style={styles.linkButtonText}>
+                                                    ↔ 関連日記へ
+                                                </Text>
+                                            </Pressable>
+                                        )}
                                     </Pressable>
                                 ))}
                         </KeyboardChatScrollView>
@@ -382,6 +540,54 @@ export default function MyDiaryScreen() {
                                         キャンセル
                                     </Text>
                                 </Pressable>
+                            </View>
+                        )}
+
+                        {relatedSource !== null && (
+                            <View style={styles.relatedComposer}>
+                                <View style={styles.relatedHeader}>
+                                    <View style={styles.relatedHeaderText}>
+                                        <Text style={styles.relatedTitle}>
+                                            関連日記を作成中
+                                        </Text>
+                                        <Text style={styles.relatedSourceText} numberOfLines={1}>
+                                            元の日記: {relatedSource.text}
+                                        </Text>
+                                    </View>
+                                    <Pressable
+                                        onPress={cancelEditing}
+                                        disabled={isSaving}
+                                        accessibilityRole="button"
+                                    >
+                                        <Text style={styles.cancelText}>キャンセル</Text>
+                                    </Pressable>
+                                </View>
+                                <View style={styles.relatedDateRow}>
+                                    <Pressable
+                                        onPress={() => changeRelatedDate(-1)}
+                                        disabled={relatedDate === datePages[0].key}
+                                        accessibilityRole="button"
+                                        accessibilityLabel="前の日を選択"
+                                        style={styles.dateArrow}
+                                    >
+                                        <Text style={styles.dateArrowText}>‹</Text>
+                                    </Pressable>
+                                    <View style={styles.relatedDateLabel}>
+                                        <Text style={styles.relatedDateCaption}>投稿日</Text>
+                                        <Text style={styles.relatedDateText}>
+                                            {datePages.find((page) => page.key === relatedDate)?.label}
+                                        </Text>
+                                    </View>
+                                    <Pressable
+                                        onPress={() => changeRelatedDate(1)}
+                                        disabled={relatedDate === datePages[datePages.length - 1].key}
+                                        accessibilityRole="button"
+                                        accessibilityLabel="次の日を選択"
+                                        style={styles.dateArrow}
+                                    >
+                                        <Text style={styles.dateArrowText}>›</Text>
+                                    </Pressable>
+                                </View>
                             </View>
                         )}
 
@@ -498,6 +704,8 @@ export default function MyDiaryScreen() {
                                     ? '保存中'
                                     : editingEntryId !== null
                                         ? '更新'
+                                        : relatedSource !== null
+                                            ? '関連投稿'
                                         : '投稿'}
                             </Text>
                         </Pressable>
@@ -538,6 +746,15 @@ const styles = StyleSheet.create({
         maxWidth: '85%',
         alignSelf: 'flex-end',
         marginBottom: 12,
+        borderWidth: 1,
+        borderColor: 'transparent',
+    },
+    linkedBubble: {
+        borderColor: '#222222',
+    },
+    highlightedBubble: {
+        borderWidth: 3,
+        borderColor: '#000000',
     },
     diaryText: {
         fontSize: 16,
@@ -564,6 +781,19 @@ const styles = StyleSheet.create({
     time: {
         fontSize: 11,
         color: '#666666',
+    },
+    linkButton: {
+        alignSelf: 'flex-start',
+        minHeight: 40,
+        justifyContent: 'center',
+        marginTop: 6,
+        paddingRight: 10,
+    },
+    linkButtonText: {
+        color: '#1F5F32',
+        fontSize: 13,
+        fontWeight: 'bold',
+        textDecorationLine: 'underline',
     },
     composer: {
         backgroundColor: '#F5F5F5',
@@ -695,6 +925,64 @@ const styles = StyleSheet.create({
         fontSize: 14,
         fontWeight: 'bold',
         color: '#357746',
+    },
+    relatedComposer: {
+        backgroundColor: '#E3F1DF',
+        borderRadius: 10,
+        padding: 10,
+        marginBottom: 8,
+        borderWidth: 1,
+        borderColor: '#B8D5B1',
+    },
+    relatedHeader: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 10,
+    },
+    relatedHeaderText: {
+        flex: 1,
+    },
+    relatedTitle: {
+        color: '#245C33',
+        fontSize: 14,
+        fontWeight: 'bold',
+    },
+    relatedSourceText: {
+        color: '#52705A',
+        fontSize: 12,
+        marginTop: 3,
+    },
+    relatedDateRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: '#FFFFFF',
+        borderRadius: 8,
+        marginTop: 10,
+    },
+    dateArrow: {
+        minWidth: 44,
+        minHeight: 48,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    dateArrowText: {
+        color: '#357746',
+        fontSize: 28,
+    },
+    relatedDateLabel: {
+        flex: 1,
+        alignItems: 'center',
+        paddingVertical: 6,
+    },
+    relatedDateCaption: {
+        color: '#777777',
+        fontSize: 10,
+    },
+    relatedDateText: {
+        color: '#222222',
+        fontSize: 14,
+        fontWeight: 'bold',
+        marginTop: 2,
     },
     cancelText: {
         fontSize: 14,

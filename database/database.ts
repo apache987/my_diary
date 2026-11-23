@@ -10,15 +10,23 @@ export type DiaryEntry = {
     text: string;
     time: string;
     tags: string[];
+    linkedEntryId: number | null;
 };
 
+export type NewDiaryEntry = Omit<DiaryEntry, 'id' | 'linkedEntryId'>;
+
 // SQLiteから読み取る日記の型
-type DiaryRow = Omit<DiaryEntry, 'tags'>;
+type DiaryRow = Omit<DiaryEntry, 'tags' | 'linkedEntryId'>;
 
 // SQLiteから読み取る日記とタグの対応関係
 type DiaryTagRow = {
     diary_id: number;
     name: string;
+};
+
+type DiaryLinkRow = {
+    diary_a_id: number;
+    diary_b_id: number;
 };
 
 // データベースの初期化
@@ -36,53 +44,83 @@ export async function initializeDatabase(
 
     const version = result?.user_version ?? 0;
 
-    if (version > 1) {
+    if (version > 2) {
         throw new Error('未対応のデータベースバージョンです');
     }
 
-    if (version === 1) {
+    if (version === 2) {
         return;
     }
 
     await db.withTransactionAsync(async () => {
-        await db.execAsync(`
-            CREATE TABLE IF NOT EXISTS diary_entries (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                date TEXT NOT NULL,
-                text TEXT NOT NULL,
-                time TEXT NOT NULL
-            );
+        if (version < 1) {
+            await db.execAsync(`
+                CREATE TABLE IF NOT EXISTS diary_entries (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    date TEXT NOT NULL,
+                    text TEXT NOT NULL,
+                    time TEXT NOT NULL
+                );
 
-            CREATE TABLE IF NOT EXISTS tags (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                name TEXT NOT NULL UNIQUE
-            );
+                CREATE TABLE IF NOT EXISTS tags (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name TEXT NOT NULL UNIQUE
+                );
 
-            CREATE TABLE IF NOT EXISTS diary_tags (
-                diary_id INTEGER NOT NULL,
-                tag_id INTEGER NOT NULL,
-                PRIMARY KEY (diary_id, tag_id),
-                FOREIGN KEY (diary_id)
-                    REFERENCES diary_entries(id)
-                    ON DELETE CASCADE,
-                FOREIGN KEY (tag_id)
-                    REFERENCES tags(id)
-                    ON DELETE CASCADE
-            );
+                CREATE TABLE IF NOT EXISTS diary_tags (
+                    diary_id INTEGER NOT NULL,
+                    tag_id INTEGER NOT NULL,
+                    PRIMARY KEY (diary_id, tag_id),
+                    FOREIGN KEY (diary_id)
+                        REFERENCES diary_entries(id)
+                        ON DELETE CASCADE,
+                    FOREIGN KEY (tag_id)
+                        REFERENCES tags(id)
+                        ON DELETE CASCADE
+                );
 
-            CREATE INDEX IF NOT EXISTS idx_diary_date
-                ON diary_entries(date);
-        `);
+                CREATE INDEX IF NOT EXISTS idx_diary_date
+                    ON diary_entries(date);
+            `);
 
-        // 初回起動時に登録するタグ
-        for (const name of DEFAULT_TAGS) {
-            await db.runAsync(
-                'INSERT OR IGNORE INTO tags (name) VALUES (?)',
-                name
-            );
+            // 初回起動時に登録するタグ
+            for (const name of DEFAULT_TAGS) {
+                await db.runAsync(
+                    'INSERT OR IGNORE INTO tags (name) VALUES (?)',
+                    name
+                );
+            }
         }
 
-        await db.execAsync('PRAGMA user_version = 1');
+        if (version < 2) {
+            await db.execAsync(`
+                CREATE TABLE IF NOT EXISTS diary_links (
+                    diary_a_id INTEGER NOT NULL,
+                    diary_b_id INTEGER NOT NULL,
+                    PRIMARY KEY (diary_a_id, diary_b_id),
+                    CHECK (diary_a_id < diary_b_id),
+                    FOREIGN KEY (diary_a_id)
+                        REFERENCES diary_entries(id)
+                        ON DELETE CASCADE,
+                    FOREIGN KEY (diary_b_id)
+                        REFERENCES diary_entries(id)
+                        ON DELETE CASCADE
+                );
+
+                CREATE TRIGGER IF NOT EXISTS prevent_multiple_diary_links
+                BEFORE INSERT ON diary_links
+                BEGIN
+                    SELECT RAISE(ABORT, '日記はすでに関連付けられています')
+                    WHERE EXISTS (
+                        SELECT 1 FROM diary_links
+                        WHERE diary_a_id IN (NEW.diary_a_id, NEW.diary_b_id)
+                           OR diary_b_id IN (NEW.diary_a_id, NEW.diary_b_id)
+                    );
+                END;
+            `);
+        }
+
+        await db.execAsync('PRAGMA user_version = 2');
     });
 }
 
@@ -125,6 +163,11 @@ export async function getDiaryEntries(
          ORDER BY dt.diary_id, t.id`
     );
 
+    const linkRows = await db.getAllAsync<DiaryLinkRow>(
+        `SELECT diary_a_id, diary_b_id
+         FROM diary_links`
+    );
+
     const tagsByEntry = new Map<number, string[]>();
 
     for (const row of tagRows) {
@@ -133,46 +176,118 @@ export async function getDiaryEntries(
         tagsByEntry.set(row.diary_id, tags);
     }
 
+    const linkedEntryByEntry = new Map<number, number>();
+    for (const row of linkRows) {
+        linkedEntryByEntry.set(row.diary_a_id, row.diary_b_id);
+        linkedEntryByEntry.set(row.diary_b_id, row.diary_a_id);
+    }
+
     return entries.map((entry) => ({
         ...entry,
         tags: tagsByEntry.get(entry.id) ?? [],
+        linkedEntryId: linkedEntryByEntry.get(entry.id) ?? null,
     }));
+}
+
+async function insertDiaryEntryInTransaction(
+    tx: SQLiteDatabase,
+    entry: NewDiaryEntry,
+): Promise<number> {
+    const result = await tx.runAsync(
+        `INSERT INTO diary_entries (date, text, time)
+         VALUES (?, ?, ?)`,
+        entry.date,
+        entry.text,
+        entry.time
+    );
+
+    const diaryId = result.lastInsertRowId;
+
+    for (const name of entry.tags) {
+        const tag = await tx.getFirstAsync<{ id: number }>(
+            'SELECT id FROM tags WHERE name = ?',
+            name
+        );
+
+        if (!tag) {
+            throw new Error(`タグが見つかりません: ${name}`);
+        }
+
+        await tx.runAsync(
+            `INSERT INTO diary_tags (diary_id, tag_id)
+             VALUES (?, ?)`,
+            diaryId,
+            tag.id
+        );
+    }
+
+    return diaryId;
+}
+
+async function createDiaryLinkInTransaction(
+    tx: SQLiteDatabase,
+    firstDiaryId: number,
+    secondDiaryId: number,
+): Promise<void> {
+    if (firstDiaryId === secondDiaryId) {
+        throw new Error('同じ日記同士は関連付けできません');
+    }
+
+    const [diaryAId, diaryBId] = firstDiaryId < secondDiaryId
+        ? [firstDiaryId, secondDiaryId]
+        : [secondDiaryId, firstDiaryId];
+
+    const diaries = await tx.getAllAsync<{ id: number }>(
+        'SELECT id FROM diary_entries WHERE id IN (?, ?)',
+        diaryAId,
+        diaryBId
+    );
+    if (diaries.length !== 2) {
+        throw new Error('関連付ける日記が見つかりません');
+    }
+
+    await tx.runAsync(
+        `INSERT INTO diary_links (diary_a_id, diary_b_id)
+         VALUES (?, ?)`,
+        diaryAId,
+        diaryBId
+    );
 }
 
 // 日記と選択したタグを一緒に保存
 export async function insertDiaryEntry(
     db: SQLiteDatabase,
-    entry: Omit<DiaryEntry, 'id'>
-): Promise<void> {
+    entry: NewDiaryEntry
+): Promise<number> {
+    let diaryId = 0;
     await db.withExclusiveTransactionAsync(async (tx) => {
-        const result = await tx.runAsync(
-            `INSERT INTO diary_entries (date, text, time)
-             VALUES (?, ?, ?)`,
-            entry.date,
-            entry.text,
-            entry.time
-        );
-
-        const diaryId = result.lastInsertRowId;
-
-        for (const name of entry.tags) {
-            const tag = await tx.getFirstAsync<{ id: number }>(
-                'SELECT id FROM tags WHERE name = ?',
-                name
-            );
-
-            if (!tag) {
-                throw new Error(`タグが見つかりません: ${name}`);
-            }
-
-            await tx.runAsync(
-                `INSERT INTO diary_tags (diary_id, tag_id)
-                 VALUES (?, ?)`,
-                diaryId,
-                tag.id
-            );
-        }
+        diaryId = await insertDiaryEntryInTransaction(tx, entry);
     });
+    return diaryId;
+}
+
+// 二つのIDだけを受け取る、画面に依存しない相互リンク作成処理。
+export async function createDiaryLink(
+    db: SQLiteDatabase,
+    firstDiaryId: number,
+    secondDiaryId: number,
+): Promise<void> {
+    await db.withExclusiveTransactionAsync((tx) =>
+        createDiaryLinkInTransaction(tx, firstDiaryId, secondDiaryId)
+    );
+}
+
+export async function insertLinkedDiaryEntry(
+    db: SQLiteDatabase,
+    sourceDiaryId: number,
+    entry: NewDiaryEntry,
+): Promise<number> {
+    let diaryId = 0;
+    await db.withExclusiveTransactionAsync(async (tx) => {
+        diaryId = await insertDiaryEntryInTransaction(tx, entry);
+        await createDiaryLinkInTransaction(tx, sourceDiaryId, diaryId);
+    });
+    return diaryId;
 }
 
 
@@ -228,6 +343,11 @@ export async function deleteDiaryEntry(
     id: number,
 ): Promise<void> {
     await db.withExclusiveTransactionAsync(async (tx) => {
+        await tx.runAsync(
+            'DELETE FROM diary_links WHERE diary_a_id = ? OR diary_b_id = ?',
+            id,
+            id
+        );
         await tx.runAsync('DELETE FROM diary_tags WHERE diary_id = ?', id);
 
         const result = await tx.runAsync('DELETE FROM diary_entries WHERE id = ?', id);
