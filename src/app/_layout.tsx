@@ -35,6 +35,14 @@ export default function RootLayout() {
                         }}
                     />
                     <Tabs.Screen
+                        name="calendar"
+                        options={{
+                            title: 'カレンダー',
+                            tabBarAccessibilityLabel: 'カレンダータブ',
+                            tabBarIcon: ({ color }) => <Text style={[styles.icon, { color }]}>▦</Text>,
+                        }}
+                    />
+                    <Tabs.Screen
                         name="tags"
                         options={{
                             title: 'タグ管理',
