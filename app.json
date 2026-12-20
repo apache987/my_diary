@@ -1,7 +1,7 @@
 {
   "expo": {
     "name": "MyDiary",
-    "slug": "MyDiary",
+    "slug": "mydiary",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -10,6 +10,8 @@
       "supportsTablet": true
     },
     "android": {
+      "package": "com.naoki.mydiary",
+      "versionCode": 1,
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -25,6 +27,12 @@
       "expo-router",
       "expo-status-bar"
     ],
-    "scheme": "mydiary"
+    "scheme": "mydiary",
+    "extra": {
+      "eas": {
+        "projectId": "08a175e2-bbb4-443b-9e02-d4c4c66d050f"
+      }
+    },
+    "owner": "naoki808090s-team"
   }
 }
