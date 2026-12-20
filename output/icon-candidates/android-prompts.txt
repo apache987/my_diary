@@ -1,0 +1,6 @@
+Selected concept: 02-leaf-pages.png
+Generation: built-in image_gen tool, transparent background, reference image 02-leaf-pages.png.
+Saved asset: assets/android-icon-foreground.png (512x512 PNG).
+The Android monochrome layer uses the same foreground alpha silhouette, tinted by the operating system.
+Foreground prompt:
+Use case: background-extraction. Input image is the exact selected MyDiary app icon and the EDIT TARGET, not loose inspiration. Remove ONLY the pale sage green background. Preserve the open ivory diary pages, large forest-green leaf integrated into the right page, single ivory leaf vein, book fold, curled lower page edges, warm paper texture, colors and proportions EXACTLY. Transparent PNG square canvas. Keep ONLY the book-and-leaf as a combined object centered both horizontally AND vertically. Uniformly reduce the complete book-and-leaf to fit inside the CENTRAL 54 percent of square canvas WIDTH (its height will be smaller), to leave a safe zone for Android adaptive icon cropping. At least 23 percent transparent padding left and right. No sage backdrop, no halo, no new objects, no text, no white background. Preserve the selected artwork faithfully; this is a technical extraction, no redesign. Remove extensive diffuse cast shadow; retain minimal close contact shade only.
