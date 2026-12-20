@@ -1,0 +1,32 @@
+MyDiary icon candidates
+Generated with the built-in image_gen tool. Preview concepts; not applied to the app.
+
+1. 日記帳
+File: 01-diary.png
+Prompt:
+Use case: logo-brand. Asset type: a single polished mobile application icon concept for MyDiary, a calm Japanese personal diary app. Create one square full-bleed icon image, not a presentation board. Optical simplicity, strong silhouette readable at 48px. Confident balanced geometry and generous negative space. Keep all important artwork centered inside the middle 65 percent of the square for flexible launcher masks. Opaque background extends to all four image edges. No text, letters, numbers, watermark, outer device, mockup, border, or multiple icons. Modern warm editorial design, sophisticated simple geometry with very subtle tactile depth, no glossy plastic, no complex scenery.
+Design direction 1: Deep forest green background matching the app accent #357746. A single large warm ivory closed diary notebook, front view, subtly softened rectangular cover, clear left spine, one thin sage inset cover line and a short warm ochre ribbon bookmark hanging from the lower edge. Extremely restrained and iconic; no pen or other props. The notebook fills roughly 58 percent of the image height. Refined and approachable.
+
+2. 葉とページ
+File: 02-leaf-pages.png
+Prompt:
+Use case: logo-brand. Asset type: a single polished mobile application icon concept for MyDiary, a calm Japanese personal diary app. Create one square full-bleed icon image, not a presentation board. Optical simplicity, strong silhouette readable at 48px. Confident balanced geometry and generous negative space. Keep all important artwork centered inside the middle 65 percent of the square for flexible launcher masks. Opaque background extends to all four image edges. No text, letters, numbers, watermark, outer device, mockup, border, or multiple icons. Modern warm editorial design, sophisticated simple geometry with very subtle tactile depth, no glossy plastic, no complex scenery.
+Design direction 2: Soft pale sage background. One memorable integrated symbol: an open diary with two broad folded ivory pages, one page forming a simple forest green leaf with just a single clean vein. The open book and leaf must read as one elegant compact geometric mark, not separate objects. Warm calming composition, bold shapes, natural growth and daily reflection. No extra leaves, decoration, sparkle or text.
+
+3. Mのシンボル
+File: 03-monogram.png
+Prompt:
+Use case: logo-brand. Asset type: a single polished mobile application icon concept for MyDiary, a calm Japanese personal diary app. Create one square full-bleed icon image, not a presentation board. Optical simplicity, strong silhouette readable at 48px. Confident balanced geometry and generous negative space. Keep all important artwork centered inside the middle 65 percent of the square for flexible launcher masks. Opaque background extends to all four image edges. No text, letters, numbers, watermark, outer device, mockup, border, or multiple icons. Modern warm editorial design, sophisticated simple geometry with very subtle tactile depth, no glossy plastic, no complex scenery.
+Design direction 3: Warm ivory background. An elegant dark forest green continuous folded-paper mark: two upward open pages and one central valley, creating an abstract M-shaped open journal silhouette. One small sage plane gives restrained paper depth. A very bold distinctive compact graphic mark with a quiet premium stationery feel. It should resemble both an open book and a soft M without being typeset typography. No literal written letters, no small strokes or extra objects.
+
+4. 朝の日記
+File: 04-morning.png
+Prompt:
+Use case: logo-brand. Asset type: a single polished mobile application icon concept for MyDiary, a calm Japanese personal diary app. Create one square full-bleed icon image, not a presentation board. Optical simplicity, strong silhouette readable at 48px. Confident balanced geometry and generous negative space. Keep all important artwork centered inside the middle 65 percent of the square for flexible launcher masks. Opaque background extends to all four image edges. No text, letters, numbers, watermark, outer device, mockup, border, or multiple icons. Modern warm editorial design, sophisticated simple geometry with very subtle tactile depth, no glossy plastic, no complex scenery.
+Design direction 4: Muted warm apricot background. A large minimal ivory open diary at the center with a small terracotta sun disk rising directly from its middle fold, forming one cohesive emblem for a fresh day and daily writing. Only the book, sun disk and one restrained fold shadow; no rays, landscape, pen, extra objects or lines of writing. Soft warm colors but crisp strong silhouettes, contemporary friendly stationery brand.
+
+5. 夜の日記
+File: 05-evening.png
+Prompt:
+Use case: logo-brand. Asset type: a single polished mobile application icon concept for MyDiary, a calm Japanese personal diary app. Create one square full-bleed icon image, not a presentation board. Optical simplicity, strong silhouette readable at 48px. Confident balanced geometry and generous negative space. Keep all important artwork centered inside the middle 65 percent of the square for flexible launcher masks. Opaque background extends to all four image edges. No text, letters, numbers, watermark, outer device, mockup, border, or multiple icons. Modern warm editorial design, sophisticated simple geometry with very subtle tactile depth, no glossy plastic, no complex scenery.
+Design direction 5: Deep midnight navy background. One centered warm ivory closed diary notebook with a soft lavender spine and one simple crescent moon shaped cutout on its cover revealing the navy background. A small lavender ribbon bookmark extends below the book. Intimate, calm, reflective evening diary mood; minimal bold contemporary design, no stars, glowing effects, scenery, pen or extra objects.
